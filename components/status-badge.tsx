@@ -7,6 +7,7 @@ import type { IconName, ScanStatus } from '@/data/mock-documents';
 const LOOKS: Record<ScanStatus, { label: string; icon: IconName; color: string; bg: string }> = {
   extracted: { label: 'Text ready', icon: 'sparkles', color: Colors.success, bg: Colors.successSoft },
   processing: { label: 'Reading', icon: 'time-outline', color: Colors.warning, bg: Colors.warningSoft },
+  failed: { label: 'Not read', icon: 'alert-circle', color: '#DC2626', bg: '#FEF2F2' },
   saved: { label: 'Saved', icon: 'checkmark-circle', color: Colors.primary, bg: Colors.primarySoft },
 };
 

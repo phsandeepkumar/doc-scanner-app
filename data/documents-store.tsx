@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
+import { ExtractError, extractDocumentText } from './extract-text';
 import { deleteStoredFiles } from './file-storage';
 import { MOCK_DOCUMENTS, type ScannedDocument } from './mock-documents';
 
@@ -13,7 +14,10 @@ type DocumentsContextValue = {
   /** Only the documents you scanned or uploaded. */
   userDocuments: ScannedDocument[];
   loaded: boolean;
+  /** Saves a new document and starts reading its text with AI in the background. */
   addDocument: (doc: ScannedDocument) => Promise<void>;
+  /** Reads (or re-reads) a document's text with AI. */
+  readText: (id: string) => Promise<void>;
   deleteDocument: (id: string) => Promise<void>;
   getDocument: (id: string) => ScannedDocument | undefined;
 };
@@ -23,18 +27,27 @@ const DocumentsContext = createContext<DocumentsContextValue | null>(null);
 export function DocumentsProvider({ children }: { children: ReactNode }) {
   const [userDocuments, setUserDocuments] = useState<ScannedDocument[]>([]);
   const [loaded, setLoaded] = useState(false);
+  // Always holds the latest list, so background updates (like AI text arriving) never
+  // overwrite each other with an old copy of the list.
+  const docsRef = useRef<ScannedDocument[]>([]);
 
   // Load saved documents once when the app starts.
   useEffect(() => {
     AsyncStorage.getItem(STORAGE_KEY)
       .then((raw) => {
-        if (raw) setUserDocuments(JSON.parse(raw));
+        if (!raw) return;
+        const docs: ScannedDocument[] = JSON.parse(raw);
+        // If the app was closed while AI was reading a document, that read was lost.
+        const restored = docs.map((d) => (d.status === 'processing' ? { ...d, status: 'saved' as const } : d));
+        docsRef.current = restored;
+        setUserDocuments(restored);
       })
       .catch((error) => console.warn('Could not load saved documents', error))
       .finally(() => setLoaded(true));
   }, []);
 
   const save = useCallback(async (docs: ScannedDocument[]) => {
+    docsRef.current = docs;
     setUserDocuments(docs);
     try {
       await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(docs));
@@ -45,21 +58,54 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  /** Changes one document. Does nothing if it has been deleted in the meantime. */
+  const update = useCallback(
+    async (id: string, changes: Partial<ScannedDocument>) => {
+      if (!docsRef.current.some((d) => d.id === id)) return;
+      await save(docsRef.current.map((d) => (d.id === id ? { ...d, ...changes } : d)));
+    },
+    [save],
+  );
+
+  const readText = useCallback(
+    async (id: string) => {
+      const doc = docsRef.current.find((d) => d.id === id);
+      if (!doc || doc.status === 'processing') return;
+      try {
+        await update(id, { status: 'processing', extractError: undefined });
+        const result = await extractDocumentText(doc);
+        if (result.noText) {
+          await update(id, { status: 'failed', previewText: '', extractError: 'No readable text was found in this document.' });
+        } else {
+          await update(id, { status: 'extracted', previewText: result.text, extractError: undefined });
+        }
+      } catch (error) {
+        console.warn('Reading text failed', error);
+        const message =
+          error instanceof ExtractError ? error.message : 'Something went wrong while reading the text. Please try again.';
+        await update(id, { status: 'failed', extractError: message }).catch(() => {});
+      }
+    },
+    [update],
+  );
+
   const addDocument = useCallback(
     async (doc: ScannedDocument) => {
-      await save([doc, ...userDocuments]);
+      await save([doc, ...docsRef.current]);
+      // Start reading the text right away, without making the person wait for it.
+      readText(doc.id);
     },
-    [save, userDocuments],
+    [save, readText],
   );
 
   const deleteDocument = useCallback(
     async (id: string) => {
-      const doc = userDocuments.find((d) => d.id === id);
+      const doc = docsRef.current.find((d) => d.id === id);
       if (!doc) return;
       deleteStoredFiles([...(doc.pageUris ?? []), ...(doc.fileUri ? [doc.fileUri] : [])]);
-      await save(userDocuments.filter((d) => d.id !== id));
+      await save(docsRef.current.filter((d) => d.id !== id));
     },
-    [save, userDocuments],
+    [save],
   );
 
   const value = useMemo<DocumentsContextValue>(() => {
@@ -69,10 +115,11 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
       userDocuments,
       loaded,
       addDocument,
+      readText,
       deleteDocument,
       getDocument: (id) => documents.find((d) => d.id === id),
     };
-  }, [userDocuments, loaded, addDocument, deleteDocument]);
+  }, [userDocuments, loaded, addDocument, readText, deleteDocument]);
 
   return <DocumentsContext.Provider value={value}>{children}</DocumentsContext.Provider>;
 }

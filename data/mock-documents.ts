@@ -5,8 +5,9 @@ export type IconName = ComponentProps<typeof Ionicons>['name'];
 
 export type DocumentCategory = 'Scan' | 'Photo' | 'PDF' | 'Receipt' | 'Invoice' | 'Notes' | 'ID Card' | 'Contract';
 
-// 'saved' = a real capture/upload that hasn't been read by AI yet (AI text reading comes later).
-export type ScanStatus = 'extracted' | 'processing' | 'saved';
+// 'saved' = a real capture/upload whose text hasn't been read yet (or the read was interrupted).
+// 'processing' = AI is reading the text right now. 'failed' = reading the text didn't work (see extractError).
+export type ScanStatus = 'extracted' | 'processing' | 'saved' | 'failed';
 
 export type ScannedDocument = {
   id: string;
@@ -16,7 +17,10 @@ export type ScannedDocument = {
   sizeKb: number;
   scannedAt: string; // ISO date
   status: ScanStatus;
+  /** The text in the document (read by AI for your own documents). */
   previewText: string;
+  /** Why reading the text failed, shown on the detail page when status is 'failed'. */
+  extractError?: string;
   /** Images of each page (camera scans and imported photos). */
   pageUris?: string[];
   /** The original file for uploaded PDFs. */
