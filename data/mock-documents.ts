@@ -3,9 +3,10 @@ import type Ionicons from '@expo/vector-icons/Ionicons';
 
 export type IconName = ComponentProps<typeof Ionicons>['name'];
 
-export type DocumentCategory = 'Receipt' | 'Invoice' | 'Notes' | 'ID Card' | 'Contract';
+export type DocumentCategory = 'Scan' | 'Photo' | 'PDF' | 'Receipt' | 'Invoice' | 'Notes' | 'ID Card' | 'Contract';
 
-export type ScanStatus = 'extracted' | 'processing';
+// 'saved' = a real capture/upload that hasn't been read by AI yet (AI text reading comes later).
+export type ScanStatus = 'extracted' | 'processing' | 'saved';
 
 export type ScannedDocument = {
   id: string;
@@ -16,9 +17,20 @@ export type ScannedDocument = {
   scannedAt: string; // ISO date
   status: ScanStatus;
   previewText: string;
+  /** Images of each page (camera scans and imported photos). */
+  pageUris?: string[];
+  /** The original file for uploaded PDFs. */
+  fileUri?: string;
+  fileName?: string;
+  mimeType?: string;
+  /** True for the built-in example documents. */
+  isSample?: boolean;
 };
 
 export const CATEGORY_STYLES: Record<DocumentCategory, { icon: IconName; color: string; bg: string }> = {
+  Scan: { icon: 'scan-outline', color: '#4F46E5', bg: '#EEF2FF' },
+  Photo: { icon: 'image-outline', color: '#0284C7', bg: '#F0F9FF' },
+  PDF: { icon: 'document-attach-outline', color: '#DB2777', bg: '#FDF2F8' },
   Receipt: { icon: 'receipt-outline', color: '#D97706', bg: '#FFFBEB' },
   Invoice: { icon: 'document-text-outline', color: '#4F46E5', bg: '#EEF2FF' },
   Notes: { icon: 'create-outline', color: '#059669', bg: '#ECFDF5' },
@@ -34,7 +46,7 @@ const daysAgo = (days: number, hour: number, minute = 0) => {
   return d.toISOString();
 };
 
-export const MOCK_DOCUMENTS: ScannedDocument[] = [
+const SAMPLE_DOCUMENTS: Omit<ScannedDocument, 'isSample'>[] = [
   {
     id: '1',
     title: 'Grocery receipt - FreshMart',
@@ -110,11 +122,20 @@ export const MOCK_DOCUMENTS: ScannedDocument[] = [
   },
 ];
 
-export const CATEGORIES: ('All' | DocumentCategory)[] = ['All', 'Receipt', 'Invoice', 'Notes', 'ID Card', 'Contract'];
+// Example documents shown alongside your own scans so the app never looks empty.
+export const MOCK_DOCUMENTS: ScannedDocument[] = SAMPLE_DOCUMENTS.map((d) => ({ ...d, isSample: true }));
 
-export function getDocument(id: string) {
-  return MOCK_DOCUMENTS.find((d) => d.id === id);
-}
+export const CATEGORIES: ('All' | DocumentCategory)[] = [
+  'All',
+  'Scan',
+  'Photo',
+  'PDF',
+  'Receipt',
+  'Invoice',
+  'Notes',
+  'ID Card',
+  'Contract',
+];
 
 export function formatSize(kb: number) {
   return kb >= 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${kb} KB`;

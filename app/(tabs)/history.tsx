@@ -5,17 +5,19 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { DocumentRow } from '@/components/document-row';
 import { Colors, Radius } from '@/constants/theme';
-import { CATEGORIES, dayLabel, formatShortDate, formatTime, MOCK_DOCUMENTS } from '@/data/mock-documents';
+import { useDocuments } from '@/data/documents-store';
+import { CATEGORIES, dayLabel, formatShortDate, formatTime } from '@/data/mock-documents';
 
 const SECTION_ORDER = ['Today', 'Yesterday', 'This week', 'Earlier'];
 
 export default function HistoryScreen() {
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<(typeof CATEGORIES)[number]>('All');
+  const { documents } = useDocuments();
 
   const sections = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const filtered = MOCK_DOCUMENTS.filter(
+    const filtered = documents.filter(
       (d) =>
         (category === 'All' || d.category === category) &&
         (q === '' || d.title.toLowerCase().includes(q) || d.previewText.toLowerCase().includes(q)),
@@ -24,13 +26,13 @@ export default function HistoryScreen() {
       title,
       data: filtered.filter((d) => dayLabel(d.scannedAt) === title),
     })).filter((s) => s.data.length > 0);
-  }, [query, category]);
+  }, [query, category, documents]);
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.top}>
         <Text style={styles.heading}>History</Text>
-        <Text style={styles.subheading}>{MOCK_DOCUMENTS.length} scanned documents</Text>
+        <Text style={styles.subheading}>{documents.length} scanned documents</Text>
 
         <View style={styles.search}>
           <Ionicons name="search" size={18} color={Colors.textSubtle} />

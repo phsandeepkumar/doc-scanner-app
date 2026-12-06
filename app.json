@@ -38,6 +38,20 @@
             "backgroundColor": "#000000"
           }
         }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "DocScan AI uses the camera to scan your documents.",
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "DocScan AI lets you import photos of documents from your library.",
+          "microphonePermission": false
+        }
       ]
     ],
     "experiments": {

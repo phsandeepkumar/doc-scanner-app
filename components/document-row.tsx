@@ -1,4 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -19,9 +20,13 @@ export function DocumentRow({ document, subtitle }: Props) {
     <Pressable
       style={({ pressed }) => [styles.row, pressed && styles.pressed]}
       onPress={() => router.push({ pathname: '/document/[id]', params: { id: document.id } })}>
-      <View style={[styles.thumb, { backgroundColor: style.bg }]}>
-        <Ionicons name={style.icon} size={22} color={style.color} />
-      </View>
+      {document.pageUris?.[0] ? (
+        <Image source={{ uri: document.pageUris[0] }} style={styles.thumb} contentFit="cover" />
+      ) : (
+        <View style={[styles.thumb, { backgroundColor: style.bg }]}>
+          <Ionicons name={style.icon} size={22} color={style.color} />
+        </View>
+      )}
       <View style={styles.body}>
         <Text style={styles.title} numberOfLines={1}>
           {document.title}
@@ -52,6 +57,7 @@ const styles = StyleSheet.create({
     width: 44,
     height: 52,
     borderRadius: Radius.sm,
+    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
   },
