@@ -1,7 +1,9 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
+import * as Clipboard from 'expo-clipboard';
 import { Image } from 'expo-image';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { comingSoon } from '@/components/coming-soon';
 import { StatusBadge } from '@/components/status-badge';
@@ -26,8 +28,16 @@ const ACTIONS: { label: string; icon: IconName }[] = [
 
 export default function DocumentDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { getDocument, deleteDocument, loaded } = useDocuments();
+  const { getDocument, deleteDocument, readText, loaded } = useDocuments();
   const doc = getDocument(id);
+  const [copied, setCopied] = useState(false);
+
+  // Hide the "Copied" note again after a moment.
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(timer);
+  }, [copied]);
 
   if (!doc && !loaded) return null; // saved documents are still loading
 
@@ -63,10 +73,33 @@ export default function DocumentDetailScreen() {
     }
   };
 
+  const hasText = doc.status === 'extracted' && doc.previewText.trim().length > 0;
+
+  const copyText = async () => {
+    if (!hasText) {
+      showMessage(
+        'No text yet',
+        doc.status === 'processing'
+          ? 'AI is still reading this document. Try again in a few seconds.'
+          : 'This document has no extracted text to copy yet.',
+      );
+      return;
+    }
+    try {
+      await Clipboard.setStringAsync(doc.previewText);
+      setCopied(true);
+    } catch {
+      showMessage('Could not copy', 'Your device did not allow copying. You can also select the text and copy it.');
+    }
+  };
+
   const onAction = (label: string) => {
     if (label === 'Delete') confirmDelete();
+    else if (label === 'Copy text') copyText();
     else comingSoon(label);
   };
+
+  const canReadText = !doc.isSample && (doc.status === 'saved' || doc.status === 'failed');
 
   return (
     <>
@@ -113,7 +146,9 @@ export default function DocumentDetailScreen() {
                 size={20}
                 color={a.label === 'Delete' ? '#DC2626' : Colors.primary}
               />
-              <Text style={[styles.actionLabel, a.label === 'Delete' && { color: '#DC2626' }]}>{a.label}</Text>
+              <Text style={[styles.actionLabel, a.label === 'Delete' && { color: '#DC2626' }]}>
+                {a.label === 'Copy text' && copied ? 'Copied!' : a.label}
+              </Text>
             </Pressable>
           ))}
         </View>
@@ -125,13 +160,28 @@ export default function DocumentDetailScreen() {
             <Text style={styles.textTitle}>Extracted text</Text>
           </View>
           {doc.status === 'extracted' ? (
-            <Text style={styles.extracted}>{doc.previewText}</Text>
-          ) : doc.status === 'processing' ? (
-            <Text style={styles.processing}>AI is still reading this document. The text will appear here shortly.</Text>
-          ) : (
-            <Text style={styles.processing}>
-              Your document is saved. Reading the text with AI is coming in a future update.
+            <Text style={styles.extracted} selectable>
+              {doc.previewText}
             </Text>
+          ) : doc.status === 'processing' ? (
+            <View style={styles.readingRow}>
+              <ActivityIndicator color={Colors.primary} />
+              <Text style={[styles.processing, { flex: 1 }]}>
+                AI is reading this document. The text will appear here shortly.
+              </Text>
+            </View>
+          ) : doc.status === 'failed' ? (
+            <Text style={styles.errorText}>{doc.extractError ?? 'Reading the text did not work.'}</Text>
+          ) : (
+            <Text style={styles.processing}>Your document is saved. Tap the button below to read its text with AI.</Text>
+          )}
+          {canReadText && (
+            <Pressable
+              style={({ pressed }) => [styles.readButton, pressed && { opacity: 0.8 }]}
+              onPress={() => readText(doc.id)}>
+              <Ionicons name={doc.status === 'failed' ? 'refresh' : 'sparkles'} size={16} color={Colors.primary} />
+              <Text style={styles.readButtonLabel}>{doc.status === 'failed' ? 'Try again' : 'Read text with AI'}</Text>
+            </Pressable>
           )}
         </View>
 
@@ -339,6 +389,32 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     color: Colors.text,
     fontFamily: 'monospace',
+  },
+  readingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  errorText: {
+    fontSize: 14,
+    lineHeight: 20,
+    color: '#B91C1C',
+  },
+  readButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    alignSelf: 'flex-start',
+    backgroundColor: Colors.primarySoft,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 999,
+  },
+  readButtonLabel: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: Colors.primary,
   },
   processing: {
     fontSize: 14,
