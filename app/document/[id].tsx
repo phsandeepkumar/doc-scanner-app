@@ -1,11 +1,21 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Stack, useLocalSearchParams } from 'expo-router';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image } from 'expo-image';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { comingSoon } from '@/components/coming-soon';
 import { StatusBadge } from '@/components/status-badge';
 import { Colors, Radius, Shadow } from '@/constants/theme';
-import { CATEGORY_STYLES, formatDate, formatSize, formatTime, getDocument, type IconName } from '@/data/mock-documents';
+import { useDocuments } from '@/data/documents-store';
+import { showMessage } from '@/data/import-documents';
+import {
+  CATEGORY_STYLES,
+  formatDate,
+  formatSize,
+  formatTime,
+  type IconName,
+  type ScannedDocument,
+} from '@/data/mock-documents';
 
 const ACTIONS: { label: string; icon: IconName }[] = [
   { label: 'Copy text', icon: 'copy-outline' },
@@ -16,7 +26,10 @@ const ACTIONS: { label: string; icon: IconName }[] = [
 
 export default function DocumentDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const { getDocument, deleteDocument, loaded } = useDocuments();
   const doc = getDocument(id);
+
+  if (!doc && !loaded) return null; // saved documents are still loading
 
   if (!doc) {
     return (
@@ -27,25 +40,56 @@ export default function DocumentDetailScreen() {
   }
 
   const style = CATEGORY_STYLES[doc.category];
+  const pageUris = doc.pageUris ?? [];
+  const isPdf = !!doc.fileUri;
+
+  const confirmDelete = () => {
+    if (doc.isSample) {
+      showMessage('Example document', 'This is a built-in example, so it can\u2019t be deleted.');
+      return;
+    }
+    const remove = async () => {
+      await deleteDocument(doc.id);
+      if (router.canGoBack()) router.back();
+      else router.replace('/');
+    };
+    if (Platform.OS === 'web') {
+      if (window.confirm(`Delete "${doc.title}"?`)) remove();
+    } else {
+      Alert.alert('Delete document?', `"${doc.title}" will be removed from this device.`, [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Delete', style: 'destructive', onPress: remove },
+      ]);
+    }
+  };
+
+  const onAction = (label: string) => {
+    if (label === 'Delete') confirmDelete();
+    else comingSoon(label);
+  };
 
   return (
     <>
       <Stack.Screen options={{ title: doc.category }} />
       <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-        {/* Page preview placeholder */}
-        <View style={styles.preview}>
-          <View style={styles.page}>
-            <Ionicons name={style.icon} size={40} color={style.color} />
-            <View style={styles.fakeLines}>
-              {[90, 70, 80, 55, 75].map((w, i) => (
-                <View key={i} style={[styles.fakeLine, { width: `${w}%` }]} />
-              ))}
+        {/* Page preview */}
+        {pageUris.length > 0 ? (
+          <PagePreviews uris={pageUris} />
+        ) : isPdf ? (
+          <PdfPreview doc={doc} />
+        ) : (
+          <View style={styles.preview}>
+            <View style={styles.page}>
+              <Ionicons name={style.icon} size={40} color={style.color} />
+              <View style={styles.fakeLines}>
+                {[90, 70, 80, 55, 75].map((w, i) => (
+                  <View key={i} style={[styles.fakeLine, { width: `${w}%` }]} />
+                ))}
+              </View>
             </View>
+            <Text style={styles.pageCount}>Page 1 of {doc.pages}</Text>
           </View>
-          <Text style={styles.pageCount}>
-            Page 1 of {doc.pages}
-          </Text>
-        </View>
+        )}
 
         {/* Title and meta */}
         <View style={styles.titleRow}>
@@ -63,7 +107,7 @@ export default function DocumentDetailScreen() {
             <Pressable
               key={a.label}
               style={({ pressed }) => [styles.action, pressed && { opacity: 0.7 }]}
-              onPress={() => comingSoon(a.label)}>
+              onPress={() => onAction(a.label)}>
               <Ionicons
                 name={a.icon}
                 size={20}
@@ -82,8 +126,12 @@ export default function DocumentDetailScreen() {
           </View>
           {doc.status === 'extracted' ? (
             <Text style={styles.extracted}>{doc.previewText}</Text>
-          ) : (
+          ) : doc.status === 'processing' ? (
             <Text style={styles.processing}>AI is still reading this document. The text will appear here shortly.</Text>
+          ) : (
+            <Text style={styles.processing}>
+              Your document is saved. Reading the text with AI is coming in a future update.
+            </Text>
           )}
         </View>
 
@@ -99,7 +147,95 @@ export default function DocumentDetailScreen() {
   );
 }
 
+function PagePreviews({ uris }: { uris: string[] }) {
+  return (
+    <View style={styles.preview}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.pagesRow}
+        style={styles.pagesScroll}>
+        {uris.map((uri, i) => (
+          <View key={uri + i} style={styles.realPageWrap}>
+            <Image source={{ uri }} style={styles.realPage} contentFit="contain" />
+            <Text style={styles.pageCount}>
+              Page {i + 1} of {uris.length}
+            </Text>
+          </View>
+        ))}
+      </ScrollView>
+    </View>
+  );
+}
+
+function PdfPreview({ doc }: { doc: ScannedDocument }) {
+  const open = async () => {
+    if (Platform.OS === 'web' && doc.fileUri) {
+      // Browsers block opening data: links directly, so turn it into a temporary file link.
+      const blob = await (await fetch(doc.fileUri)).blob();
+      window.open(URL.createObjectURL(blob), '_blank');
+    } else {
+      comingSoon('Viewing PDFs on the phone');
+    }
+  };
+
+  return (
+    <View style={styles.preview}>
+      <View style={[styles.page, styles.pdfPage]}>
+        <Ionicons name="document-attach" size={48} color="#DB2777" />
+        <Text style={styles.pdfName} numberOfLines={3}>
+          {doc.fileName ?? doc.title}
+        </Text>
+      </View>
+      <Pressable style={({ pressed }) => [styles.openPdf, pressed && { opacity: 0.8 }]} onPress={open}>
+        <Ionicons name="open-outline" size={16} color={Colors.primary} />
+        <Text style={styles.openPdfLabel}>Open PDF</Text>
+      </Pressable>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  pagesScroll: {
+    alignSelf: 'stretch',
+  },
+  pagesRow: {
+    paddingHorizontal: 24,
+    gap: 16,
+  },
+  realPageWrap: {
+    alignItems: 'center',
+    gap: 12,
+  },
+  realPage: {
+    width: 220,
+    height: 300,
+    borderRadius: Radius.sm,
+    backgroundColor: '#FFFFFF',
+  },
+  pdfPage: {
+    justifyContent: 'center',
+  },
+  pdfName: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: Colors.text,
+    textAlign: 'center',
+  },
+  openPdf: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 999,
+  },
+  openPdfLabel: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: Colors.primary,
+  },
   screen: {
     flex: 1,
     backgroundColor: Colors.background,

@@ -2,16 +2,21 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { Colors } from '@/constants/theme';
-import type { ScanStatus } from '@/data/mock-documents';
+import type { IconName, ScanStatus } from '@/data/mock-documents';
+
+const LOOKS: Record<ScanStatus, { label: string; icon: IconName; color: string; bg: string }> = {
+  extracted: { label: 'Text ready', icon: 'sparkles', color: Colors.success, bg: Colors.successSoft },
+  processing: { label: 'Reading', icon: 'time-outline', color: Colors.warning, bg: Colors.warningSoft },
+  saved: { label: 'Saved', icon: 'checkmark-circle', color: Colors.primary, bg: Colors.primarySoft },
+};
 
 export function StatusBadge({ status }: { status: ScanStatus }) {
-  const extracted = status === 'extracted';
-  const color = extracted ? Colors.success : Colors.warning;
+  const look = LOOKS[status];
 
   return (
-    <View style={[styles.badge, { backgroundColor: extracted ? Colors.successSoft : Colors.warningSoft }]}>
-      <Ionicons name={extracted ? 'sparkles' : 'time-outline'} size={12} color={color} />
-      <Text style={[styles.label, { color }]}>{extracted ? 'Text ready' : 'Reading'}</Text>
+    <View style={[styles.badge, { backgroundColor: look.bg }]}>
+      <Ionicons name={look.icon} size={12} color={look.color} />
+      <Text style={[styles.label, { color: look.color }]}>{look.label}</Text>
     </View>
   );
 }

@@ -1,27 +1,65 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Link } from 'expo-router';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Link, router } from 'expo-router';
+import { useState } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { comingSoon } from '@/components/coming-soon';
 import { DocumentRow } from '@/components/document-row';
 import { Colors, Radius, Shadow } from '@/constants/theme';
-import { MOCK_DOCUMENTS, type IconName } from '@/data/mock-documents';
+import { useDocuments } from '@/data/documents-store';
+import { importPdf, importPhotos, showMessage } from '@/data/import-documents';
+import { type IconName, type ScannedDocument } from '@/data/mock-documents';
 
-const QUICK_ACTIONS: { label: string; icon: IconName; color: string; bg: string }[] = [
-  { label: 'Import photo', icon: 'images-outline', color: '#0284C7', bg: '#F0F9FF' },
-  { label: 'Import PDF', icon: 'document-attach-outline', color: '#DB2777', bg: '#FDF2F8' },
-  { label: 'Scan ID', icon: 'card-outline', color: '#059669', bg: '#ECFDF5' },
-  { label: 'Ask AI', icon: 'chatbubble-ellipses-outline', color: '#D97706', bg: '#FFFBEB' },
+type QuickActionId = 'photo' | 'pdf' | 'id' | 'ai';
+
+const QUICK_ACTIONS: { id: QuickActionId; label: string; icon: IconName; color: string; bg: string }[] = [
+  { id: 'photo', label: 'Import photo', icon: 'images-outline', color: '#0284C7', bg: '#F0F9FF' },
+  { id: 'pdf', label: 'Import PDF', icon: 'document-attach-outline', color: '#DB2777', bg: '#FDF2F8' },
+  { id: 'id', label: 'Scan ID', icon: 'card-outline', color: '#059669', bg: '#ECFDF5' },
+  { id: 'ai', label: 'Ask AI', icon: 'chatbubble-ellipses-outline', color: '#D97706', bg: '#FFFBEB' },
 ];
 
 export default function DashboardScreen() {
-  const totalPages = MOCK_DOCUMENTS.reduce((sum, d) => sum + d.pages, 0);
-  const extracted = MOCK_DOCUMENTS.filter((d) => d.status === 'extracted').length;
-  const recent = MOCK_DOCUMENTS.slice(0, 3);
+  const { documents, addDocument } = useDocuments();
+  const [busy, setBusy] = useState<QuickActionId | null>(null);
+
+  const totalPages = documents.reduce((sum, d) => sum + d.pages, 0);
+  const extracted = documents.filter((d) => d.status === 'extracted').length;
+  const recent = documents.slice(0, 3);
+
+  // Runs an import (photo or PDF), saves the result and opens it.
+  const runImport = async (id: QuickActionId, pick: () => Promise<ScannedDocument | null>) => {
+    if (busy) return;
+    setBusy(id);
+    try {
+      const doc = await pick();
+      if (!doc) return; // cancelled
+      await addDocument(doc);
+      router.push({ pathname: '/document/[id]', params: { id: doc.id } });
+    } catch (error) {
+      console.warn('Import failed', error);
+      showMessage('Import failed', error instanceof Error ? error.message : 'Please try again.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const onQuickAction = (id: QuickActionId) => {
+    switch (id) {
+      case 'photo':
+        return runImport(id, importPhotos);
+      case 'pdf':
+        return runImport(id, importPdf);
+      case 'id':
+        return router.push({ pathname: '/scan', params: { mode: 'id' } });
+      case 'ai':
+        return comingSoon('Ask AI');
+    }
+  };
 
   const stats = [
-    { label: 'Documents', value: MOCK_DOCUMENTS.length },
+    { label: 'Documents', value: documents.length },
     { label: 'Pages', value: totalPages },
     { label: 'Text extracted', value: extracted },
   ];
@@ -43,11 +81,11 @@ export default function DashboardScreen() {
         {/* Primary scan card */}
         <Pressable
           style={({ pressed }) => [styles.scanCard, pressed && { opacity: 0.9 }]}
-          onPress={() => comingSoon('Document scanning')}>
+          onPress={() => router.push('/scan')}>
           <View style={styles.scanText}>
             <Text style={styles.scanTitle}>Scan a document</Text>
             <Text style={styles.scanSubtitle}>
-              Point your camera at any page. AI will detect the edges and read the text for you.
+              Point your camera at any page. Capture one or more pages and save them as a document.
             </Text>
             <View style={styles.scanButton}>
               <Ionicons name="camera" size={18} color={Colors.primary} />
@@ -63,11 +101,16 @@ export default function DashboardScreen() {
         <View style={styles.quickRow}>
           {QUICK_ACTIONS.map((action) => (
             <Pressable
-              key={action.label}
+              key={action.id}
               style={({ pressed }) => [styles.quickItem, pressed && { opacity: 0.7 }]}
-              onPress={() => comingSoon(action.label)}>
+              disabled={busy !== null}
+              onPress={() => onQuickAction(action.id)}>
               <View style={[styles.quickIcon, { backgroundColor: action.bg }]}>
-                <Ionicons name={action.icon} size={22} color={action.color} />
+                {busy === action.id ? (
+                  <ActivityIndicator color={action.color} />
+                ) : (
+                  <Ionicons name={action.icon} size={22} color={action.color} />
+                )}
               </View>
               <Text style={styles.quickLabel}>{action.label}</Text>
             </Pressable>
